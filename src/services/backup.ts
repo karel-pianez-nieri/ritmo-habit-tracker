@@ -1,9 +1,185 @@
 import { db, DEFAULT_SETTINGS } from '../db/database';
-import type { BackupPayload } from '../types/habit';
+import type {
+  AppSettings,
+  BackupPayload,
+  Category,
+  EntryStatus,
+  FrequencyType,
+  Habit,
+  HabitEntry,
+  HabitType,
+  SkipReasonTag,
+  ThemeMode,
+  TimeOfDay,
+} from '../types/habit';
 import { todayStr } from '../utils/dates';
 
 const BACKUP_DIR_KEY = 'backup_dir';
 const AUTO_BACKUP_FILENAME = 'ritmo-backup-latest.json';
+const MAX_BACKUP_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const DATE_STR_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_STR_RE = /^\d{2}:\d{2}$/;
+
+const VALID_HABIT_TYPES = new Set<HabitType>(['binary', 'quantitative', 'negative']);
+const VALID_FREQ_TYPES = new Set<FrequencyType>([
+  'daily',
+  'specific_days',
+  'weekly_target',
+  'monthly_target',
+  'interval',
+]);
+const VALID_TIMES = new Set<TimeOfDay>(['morning', 'afternoon', 'evening', 'anytime']);
+const VALID_STATUSES = new Set<EntryStatus>(['completed', 'partial', 'skipped', 'failed']);
+const VALID_SKIP_REASONS = new Set<SkipReasonTag>(['health', 'travel', 'work', 'rest', 'other']);
+const VALID_THEMES = new Set<ThemeMode>(['light', 'dark', 'system']);
+
+function safeString(val: unknown, maxLen: number, fallback = ''): string {
+  if (typeof val !== 'string') return fallback;
+  return val.slice(0, maxLen);
+}
+
+function safeColor(val: unknown, fallback = '#10b981'): string {
+  return typeof val === 'string' && HEX_COLOR_RE.test(val) ? val : fallback;
+}
+
+function safeFiniteNumber(val: unknown, min: number, max: number): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  return Math.min(max, Math.max(min, val));
+}
+
+function sanitizeCategory(raw: unknown, idx: number): Category | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = safeString(r.id, 100);
+  const name = safeString(r.name, 80).trim();
+  if (!id || !name) return null;
+  return {
+    id,
+    name,
+    color: safeColor(r.color),
+    icon: safeString(r.icon, 12, '🏷️') || '🏷️',
+    order: safeFiniteNumber(r.order, 0, 10000) ?? idx,
+  };
+}
+
+function sanitizeHabit(raw: unknown, idx: number): Habit | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = safeString(r.id, 100);
+  const name = safeString(r.name, 120).trim();
+  if (!id || !name) return null;
+
+  const type = VALID_HABIT_TYPES.has(r.type as HabitType)
+    ? (r.type as HabitType)
+    : 'binary';
+  const frequencyType = VALID_FREQ_TYPES.has(r.frequencyType as FrequencyType)
+    ? (r.frequencyType as FrequencyType)
+    : 'daily';
+  const timeOfDay = VALID_TIMES.has(r.timeOfDay as TimeOfDay)
+    ? (r.timeOfDay as TimeOfDay)
+    : 'anytime';
+
+  const specificDays = Array.isArray(r.specificDays)
+    ? r.specificDays
+        .filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6)
+    : undefined;
+
+  const createdAt =
+    typeof r.createdAt === 'string' && DATE_STR_RE.test(r.createdAt)
+      ? r.createdAt
+      : todayStr();
+
+  const archivedAt =
+    typeof r.archivedAt === 'string' && DATE_STR_RE.test(r.archivedAt)
+      ? r.archivedAt
+      : null;
+
+  const reminderTime =
+    typeof r.reminderTime === 'string' && TIME_STR_RE.test(r.reminderTime)
+      ? r.reminderTime
+      : null;
+
+  return {
+    id,
+    name,
+    description: safeString(r.description, 300).trim() || undefined,
+    type,
+    color: safeColor(r.color),
+    icon: safeString(r.icon, 12, '🎯') || '🎯',
+    categoryId: safeString(r.categoryId, 100, 'cat-saude') || 'cat-saude',
+    timeOfDay,
+    frequencyType,
+    specificDays,
+    targetCount: safeFiniteNumber(r.targetCount, 1, 31),
+    intervalDays: safeFiniteNumber(r.intervalDays, 1, 365),
+    goalValue: safeFiniteNumber(r.goalValue, 0, 1_000_000),
+    unit: safeString(r.unit, 30).trim() || undefined,
+    stepValue: safeFiniteNumber(r.stepValue, 1, 100_000),
+    monthlySkipLimit:
+      r.monthlySkipLimit === null || r.monthlySkipLimit === undefined
+        ? null
+        : (safeFiniteNumber(r.monthlySkipLimit, 0, 31) ?? null),
+    reminderTime,
+    order: safeFiniteNumber(r.order, 0, 10000) ?? idx,
+    archived: Boolean(r.archived),
+    archivedAt,
+    createdAt,
+  };
+}
+
+function sanitizeEntry(raw: unknown): HabitEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const habitId = safeString(r.habitId, 100);
+  const date = typeof r.date === 'string' && DATE_STR_RE.test(r.date) ? r.date : '';
+  if (!habitId || !date) return null;
+
+  const status = VALID_STATUSES.has(r.status as EntryStatus)
+    ? (r.status as EntryStatus)
+    : null;
+  if (!status) return null;
+
+  const skipReason = VALID_SKIP_REASONS.has(r.skipReason as SkipReasonTag)
+    ? (r.skipReason as SkipReasonTag)
+    : undefined;
+
+  return {
+    id: `${habitId}_${date}`,
+    habitId,
+    date,
+    status,
+    value: safeFiniteNumber(r.value, 0, 1_000_000),
+    skipReason,
+    note: safeString(r.note, 500).trim() || undefined,
+    updatedAt: safeFiniteNumber(r.updatedAt, 0, 9_999_999_999_999) ?? Date.now(),
+  };
+}
+
+function sanitizeSettings(raw: unknown): AppSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
+  const r = raw as Record<string, unknown>;
+  return {
+    id: 'settings',
+    theme: VALID_THEMES.has(r.theme as ThemeMode) ? (r.theme as ThemeMode) : DEFAULT_SETTINGS.theme,
+    weekStartsOn: r.weekStartsOn === 0 ? 0 : 1,
+    backupReminderDays: safeFiniteNumber(r.backupReminderDays, 1, 365) ?? DEFAULT_SETTINGS.backupReminderDays,
+    lastBackupAt: safeFiniteNumber(r.lastBackupAt, 0, 9_999_999_999_999) ?? null,
+    lastBackupMethod:
+      r.lastBackupMethod === 'folder' || r.lastBackupMethod === 'manual'
+        ? r.lastBackupMethod
+        : null,
+    autoBackupEnabled:
+      typeof r.autoBackupEnabled === 'boolean'
+        ? r.autoBackupEnabled
+        : DEFAULT_SETTINGS.autoBackupEnabled,
+    notificationsEnabled:
+      typeof r.notificationsEnabled === 'boolean'
+        ? r.notificationsEnabled
+        : DEFAULT_SETTINGS.notificationsEnabled,
+  };
+}
 
 interface DirectoryHandleWithPermissions extends FileSystemDirectoryHandle {
   queryPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>;
@@ -69,16 +245,35 @@ export async function importBackupFromJson(
   rawJson: string,
   mode: 'replace' | 'merge' = 'replace'
 ): Promise<{ habitsCount: number; entriesCount: number }> {
+  if (rawJson.length > MAX_BACKUP_BYTES) {
+    throw new Error('Arquivo de backup excede o limite máximo de 10 MB.');
+  }
+
   const parsed = JSON.parse(rawJson) as Partial<BackupPayload>;
 
   if (
     !parsed ||
+    typeof parsed !== 'object' ||
     parsed.app !== 'ritmo-habit-tracker' ||
     !Array.isArray(parsed.habits) ||
     !Array.isArray(parsed.entries)
   ) {
     throw new Error('Arquivo de backup inválido ou incompatível com o Ritmo.');
   }
+
+  const categories = Array.isArray(parsed.categories)
+    ? parsed.categories
+        .map((c, idx) => sanitizeCategory(c, idx))
+        .filter((c): c is Category => c !== null)
+    : [];
+
+  const habits = parsed.habits
+    .map((h, idx) => sanitizeHabit(h, idx))
+    .filter((h): h is Habit => h !== null);
+
+  const entries = parsed.entries
+    .map((e) => sanitizeEntry(e))
+    .filter((e): e is HabitEntry => e !== null);
 
   await db.transaction('rw', [db.categories, db.habits, db.entries, db.settings], async () => {
     if (mode === 'replace') {
@@ -87,27 +282,23 @@ export async function importBackupFromJson(
       await db.entries.clear();
     }
 
-    if (Array.isArray(parsed.categories) && parsed.categories.length > 0) {
-      await db.categories.bulkPut(parsed.categories);
+    if (categories.length > 0) {
+      await db.categories.bulkPut(categories);
     }
-    if (parsed.habits && parsed.habits.length > 0) {
-      await db.habits.bulkPut(parsed.habits);
+    if (habits.length > 0) {
+      await db.habits.bulkPut(habits);
     }
-    if (parsed.entries && parsed.entries.length > 0) {
-      await db.entries.bulkPut(parsed.entries);
+    if (entries.length > 0) {
+      await db.entries.bulkPut(entries);
     }
     if (parsed.settings && mode === 'replace') {
-      await db.settings.put({
-        ...DEFAULT_SETTINGS,
-        ...parsed.settings,
-        id: 'settings',
-      });
+      await db.settings.put(sanitizeSettings(parsed.settings));
     }
   });
 
   return {
-    habitsCount: parsed.habits.length,
-    entriesCount: parsed.entries.length,
+    habitsCount: habits.length,
+    entriesCount: entries.length,
   };
 }
 
