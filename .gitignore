@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Logs & caches
+*.log
+npm-debug.log*
+.vite/
+.tmp/
+
+# Local env & OS files
+.env
+.env.local
+.env.*.local
+.DS_Store
+Thumbs.db
+
+# Backup JSON files (keep personal backups out of public repos)
+ritmo-backup-*.json
