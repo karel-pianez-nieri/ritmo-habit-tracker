@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
   Award,
   FastForward,
   Flame,
   GitCompareArrows,
+  HeartPulse,
   HelpCircle,
   TrendingUp,
 } from 'lucide-react';
@@ -13,7 +15,9 @@ import {
   type Habit,
   type HabitEntry,
   type HabitStats,
+  type SignalLog,
   type SkipReasonTag,
+  type WellnessSignal,
 } from '../types/habit';
 import { addDays, getDateRange, todayStr, WEEKDAY_SHORT } from '../utils/dates';
 import {
@@ -22,20 +26,27 @@ import {
   computeHabitCorrelations,
   getFrequencyLabel,
 } from '../utils/habitEngine';
+import { computeWellnessHabitCorrelations } from '../utils/wellnessEngine';
 import { Heatmap } from './Heatmap';
 
 interface StatsViewProps {
   habits: Habit[];
   entries: HabitEntry[];
+  signals: WellnessSignal[];
+  signalLogs: SignalLog[];
   statsMap: Map<string, HabitStats>;
   onJumpToDay: (dateStr: string) => void;
+  onOpenWellness: () => void;
 }
 
 export const StatsView: React.FC<StatsViewProps> = ({
   habits,
   entries,
+  signals,
+  signalLogs,
   statsMap,
   onJumpToDay,
+  onOpenWellness,
 }) => {
   const today = todayStr();
   const currentYear = new Date().getFullYear();
@@ -114,6 +125,18 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const correlations = useMemo(
     () => computeHabitCorrelations(habits, entries, today),
     [habits, entries, today]
+  );
+
+  // Top Wellness × Habits insights
+  const wellnessCorrelations = useMemo(
+    () =>
+      computeWellnessHabitCorrelations(signals, signalLogs, habits, entries, {
+        lagDays: 0,
+        windowDays: 365,
+        referenceDate: today,
+        minLift: 12,
+      }).slice(0, 4),
+    [signals, signalLogs, habits, entries, today]
   );
 
   if (habits.length === 0) {
@@ -544,6 +567,74 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Wellness × Habits Cross-Insights Summary */}
+      {wellnessCorrelations.length > 0 && (
+        <div className="bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <HeartPulse className="w-4 h-4 text-rose-500" />
+              <div>
+                <h2 className="text-sm font-semibold">
+                  Cruzamento: Bem-estar & Sintomas × Hábitos
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Principais associações encontradas entre seus hábitos e sinais físicos/mentais
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={onOpenWellness}
+              className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer shrink-0"
+            >
+              Ver análise completa
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {wellnessCorrelations.map((c) => {
+              const isBeneficial =
+                c.signalPolarity === 'positive' ? c.signalLift > 0 : c.signalLift < 0;
+              return (
+                <div
+                  key={`${c.signalId}-${c.habitId}`}
+                  className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-800 flex flex-col justify-between gap-2"
+                >
+                  <div className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    Quando você cumpre{' '}
+                    <strong>
+                      {c.habitIcon} {c.habitName}
+                    </strong>
+                    ,{' '}
+                    <strong>
+                      {c.signalIcon} {c.signalName}
+                    </strong>{' '}
+                    ocorre em{' '}
+                    <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                      {c.signalRateWhenHabitDone}%
+                    </span>{' '}
+                    dos dias (vs {c.signalRateWhenHabitMissed}% quando não cumpre).
+                  </div>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-zinc-400">{c.sampleSize} dias analisados</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                        isBeneficial
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {c.signalLift > 0 ? '+' : ''}
+                      {c.signalLift} pp
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

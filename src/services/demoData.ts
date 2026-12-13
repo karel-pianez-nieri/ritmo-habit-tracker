@@ -1,5 +1,11 @@
 import { db, DEFAULT_CATEGORIES } from '../db/database';
-import type { Habit, HabitEntry, SkipReasonTag } from '../types/habit';
+import type {
+  Habit,
+  HabitEntry,
+  SignalLog,
+  SkipReasonTag,
+  WellnessSignal,
+} from '../types/habit';
 import { addDays, getWeekday, todayStr } from '../utils/dates';
 
 /**
@@ -325,19 +331,180 @@ export async function loadDemoData(): Promise<void> {
     updatedAt: Date.now(),
   });
 
-  await db.transaction('rw', [db.categories, db.habits, db.entries], async () => {
-    await db.categories.clear();
-    await db.habits.clear();
-    await db.entries.clear();
-    await db.categories.bulkAdd(DEFAULT_CATEGORIES);
-    await db.habits.bulkAdd(demoHabits);
-    await db.entries.bulkAdd(entries);
-  });
+  // Wellness Signals with realistic correlations to habits
+  const demoSignals: WellnessSignal[] = [
+    {
+      id: 'sig-cabeca',
+      name: 'Dor de cabeça',
+      icon: '🤕',
+      group: 'physical',
+      polarity: 'negative',
+      color: '#e11d48',
+      order: 0,
+      archived: false,
+      createdAt: startDate,
+    },
+    {
+      id: 'sig-cansaco',
+      name: 'Cansaço / Fadiga',
+      icon: '😴',
+      group: 'energy',
+      polarity: 'negative',
+      color: '#b45309',
+      order: 1,
+      archived: false,
+      createdAt: startDate,
+    },
+    {
+      id: 'sig-estresse',
+      name: 'Estresse / Ansiedade',
+      icon: '😰',
+      group: 'mental',
+      polarity: 'negative',
+      color: '#d97706',
+      order: 2,
+      archived: false,
+      createdAt: startDate,
+    },
+    {
+      id: 'sig-muscular',
+      name: 'Dor muscular',
+      icon: '💪',
+      group: 'physical',
+      polarity: 'negative',
+      color: '#ea580c',
+      order: 3,
+      archived: false,
+      createdAt: startDate,
+    },
+    {
+      id: 'sig-disposicao',
+      name: 'Alta disposição',
+      icon: '⚡',
+      group: 'energy',
+      polarity: 'positive',
+      color: '#10b981',
+      order: 4,
+      archived: false,
+      createdAt: startDate,
+    },
+    {
+      id: 'sig-sono',
+      name: 'Sono ruim',
+      icon: '🌙',
+      group: 'energy',
+      polarity: 'negative',
+      color: '#475569',
+      order: 5,
+      archived: false,
+      createdAt: startDate,
+    },
+  ];
+
+  const entryLookup = new Map<string, HabitEntry>();
+  for (const e of entries) entryLookup.set(e.id, e);
+
+  const signalLogs: SignalLog[] = [];
+  for (let offset = 150; offset >= 1; offset--) {
+    const date = addDays(today, -offset);
+    const prevDate = addDays(date, -1);
+
+    const waterDone = entryLookup.get(`demo-agua_${date}`)?.status === 'completed';
+    const gymDone = entryLookup.get(`demo-academia_${date}`)?.status === 'completed';
+    const gymPrevDone = entryLookup.get(`demo-academia_${prevDate}`)?.status === 'completed';
+    const medDone = entryLookup.get(`demo-meditacao_${date}`)?.status === 'completed';
+    const sugarDone = entryLookup.get(`demo-acucar_${date}`)?.status === 'completed';
+    const socialDone = entryLookup.get(`demo-redes_${date}`)?.status === 'completed';
+
+    // Dor de cabeça: strongly linked to NOT hitting water goal
+    if (rand() < (waterDone ? 0.08 : 0.44)) {
+      signalLogs.push({
+        id: `sig-cabeca_${date}`,
+        signalId: 'sig-cabeca',
+        date,
+        note: !waterDone && rand() < 0.35 ? 'Pouca água durante o dia' : undefined,
+        updatedAt: Date.now(),
+      });
+    }
+
+    // Cansaço / Fadiga: linked to sugar relapse & excess social media
+    const fatigueProb = !sugarDone ? 0.42 : !socialDone ? 0.28 : 0.1;
+    if (rand() < fatigueProb) {
+      signalLogs.push({
+        id: `sig-cansaco_${date}`,
+        signalId: 'sig-cansaco',
+        date,
+        updatedAt: Date.now(),
+      });
+    }
+
+    // Estresse / Ansiedade: strongly reduced by Meditation & Gym
+    const stressProb = medDone ? 0.1 : gymDone ? 0.18 : 0.4;
+    if (rand() < stressProb) {
+      signalLogs.push({
+        id: `sig-estresse_${date}`,
+        signalId: 'sig-estresse',
+        date,
+        updatedAt: Date.now(),
+      });
+    }
+
+    // Dor muscular: strongly appears the day AFTER Gym (D -> D+1)!
+    if (rand() < (gymPrevDone ? 0.36 : 0.06)) {
+      signalLogs.push({
+        id: `sig-muscular_${date}`,
+        signalId: 'sig-muscular',
+        date,
+        note: gymPrevDone && rand() < 0.3 ? 'Pós-treino pesado' : undefined,
+        updatedAt: Date.now(),
+      });
+    }
+
+    // Alta disposição (positive): boosted by Gym + Water
+    const energyProb = gymDone && waterDone ? 0.78 : gymDone || waterDone ? 0.48 : 0.18;
+    if (rand() < energyProb) {
+      signalLogs.push({
+        id: `sig-disposicao_${date}`,
+        signalId: 'sig-disposicao',
+        date,
+        updatedAt: Date.now(),
+      });
+    }
+
+    // Sono ruim: higher when exceeding social media limit
+    if (rand() < (socialDone ? 0.11 : 0.38)) {
+      signalLogs.push({
+        id: `sig-sono_${date}`,
+        signalId: 'sig-sono',
+        date,
+        updatedAt: Date.now(),
+      });
+    }
+  }
+
+  await db.transaction(
+    'rw',
+    [db.categories, db.habits, db.entries, db.signals, db.signalLogs],
+    async () => {
+      await db.categories.clear();
+      await db.habits.clear();
+      await db.entries.clear();
+      await db.signals.clear();
+      await db.signalLogs.clear();
+      await db.categories.bulkAdd(DEFAULT_CATEGORIES);
+      await db.habits.bulkAdd(demoHabits);
+      await db.entries.bulkAdd(entries);
+      await db.signals.bulkAdd(demoSignals);
+      await db.signalLogs.bulkAdd(signalLogs);
+    }
+  );
 }
 
 export async function clearAllData(): Promise<void> {
-  await db.transaction('rw', [db.habits, db.entries], async () => {
+  await db.transaction('rw', [db.habits, db.entries, db.signals, db.signalLogs], async () => {
     await db.habits.clear();
     await db.entries.clear();
+    await db.signals.clear();
+    await db.signalLogs.clear();
   });
 }

@@ -15,7 +15,80 @@ export type EntryStatus = 'completed' | 'partial' | 'skipped' | 'failed';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-export type AppView = 'today' | 'habits' | 'weekly' | 'monthly' | 'annual' | 'stats' | 'settings';
+export type AppView =
+  | 'today'
+  | 'habits'
+  | 'wellness'
+  | 'weekly'
+  | 'monthly'
+  | 'annual'
+  | 'stats'
+  | 'settings';
+
+export type SignalGroup = 'physical' | 'mental' | 'energy';
+
+export type SignalPolarity = 'negative' | 'positive';
+
+export interface WellnessSignal {
+  id: string;
+  name: string;
+  icon: string;
+  group: SignalGroup;
+  /** 'negative' = sintoma/dor a evitar; 'positive' = estado positivo (ex: alta energia) */
+  polarity: SignalPolarity;
+  color: string;
+  order: number;
+  archived: boolean;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export interface SignalLog {
+  /** Chave composta `${signalId}_${date}` — presença = teve, ausência = não teve */
+  id: string;
+  signalId: string;
+  date: string; // YYYY-MM-DD
+  note?: string;
+  updatedAt: number;
+}
+
+export interface WellnessHabitCorrelation {
+  signalId: string;
+  signalName: string;
+  signalIcon: string;
+  signalColor: string;
+  signalPolarity: SignalPolarity;
+  habitId: string;
+  habitName: string;
+  habitIcon: string;
+  habitColor: string;
+  /** % of days with the signal when habit was completed */
+  signalRateWhenHabitDone: number;
+  /** % of days with the signal when habit was missed/failed */
+  signalRateWhenHabitMissed: number;
+  /** signalRateWhenHabitDone - signalRateWhenHabitMissed (percentage points) */
+  signalLift: number;
+  /** % of days habit was completed when signal occurred */
+  habitRateWhenSignalPresent: number;
+  /** % of days habit was completed when signal did NOT occur */
+  habitRateWhenSignalAbsent: number;
+  /** habitRateWhenSignalPresent - habitRateWhenSignalAbsent */
+  habitLift: number;
+  /** Number of days the signal occurred in the overlap sample */
+  signalOccurrences: number;
+  sampleSize: number;
+  lagDays: 0 | 1;
+}
+
+export const SIGNAL_GROUP_LABELS: Record<SignalGroup, { label: string; emoji: string }> = {
+  physical: { label: 'Dor / Físico', emoji: '🩺' },
+  mental: { label: 'Mente / Humor', emoji: '🧠' },
+  energy: { label: 'Energia / Sono', emoji: '⚡' },
+};
+
+export const SIGNAL_ICONS = [
+  '🤕', '😴', '😰', '💪', '⚡', '🌙', '🤢', '🔥',
+  '🧘', '😊', '😔', '😤', '🤧', '❤️‍🩹', '🦴', '😵‍💫',
+];
 
 export interface Category {
   id: string;
@@ -85,6 +158,8 @@ export interface BackupPayload {
   categories: Category[];
   habits: Habit[];
   entries: HabitEntry[];
+  signals?: WellnessSignal[];
+  signalLogs?: SignalLog[];
   settings: Omit<AppSettings, 'id'>;
 }
 

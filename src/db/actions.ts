@@ -6,7 +6,9 @@ import type {
   EntryStatus,
   Habit,
   HabitEntry,
+  SignalLog,
   SkipReasonTag,
+  WellnessSignal,
 } from '../types/habit';
 import { getDateRange, todayStr } from '../utils/dates';
 
@@ -196,5 +198,150 @@ export async function deleteCategory(categoryId: string): Promise<void> {
 
 export async function updateSettings(patch: Partial<AppSettings>): Promise<void> {
   await db.settings.update('settings', patch);
+  scheduleAutoBackup();
+}
+
+// --- Wellness Signals & Binary Logs ---
+
+export async function saveSignal(signal: WellnessSignal): Promise<void> {
+  await db.signals.put(signal);
+  scheduleAutoBackup();
+}
+
+export async function archiveSignal(signalId: string, archived: boolean): Promise<void> {
+  await db.signals.update(signalId, { archived });
+  scheduleAutoBackup();
+}
+
+export async function deleteSignal(signalId: string): Promise<void> {
+  await db.transaction('rw', [db.signals, db.signalLogs], async () => {
+    await db.signals.delete(signalId);
+    await db.signalLogs.where('signalId').equals(signalId).delete();
+  });
+  scheduleAutoBackup();
+}
+
+/**
+ * Pure binary toggle: if logged on that date, removes it (did not have it);
+ * otherwise creates a log (had it on that date).
+ */
+export async function toggleSignalDate(
+  signalId: string,
+  dateStr: string,
+  existing?: SignalLog
+): Promise<boolean> {
+  const id = `${signalId}_${dateStr}`;
+  if (existing) {
+    await db.signalLogs.delete(id);
+    scheduleAutoBackup();
+    return false;
+  } else {
+    await db.signalLogs.put({
+      id,
+      signalId,
+      date: dateStr,
+      updatedAt: Date.now(),
+    });
+    scheduleAutoBackup();
+    return true;
+  }
+}
+
+export async function saveSignalNote(
+  signalId: string,
+  dateStr: string,
+  note: string,
+  existing?: SignalLog
+): Promise<void> {
+  const id = `${signalId}_${dateStr}`;
+  if (existing) {
+    await db.signalLogs.update(id, {
+      note: note.trim() || undefined,
+      updatedAt: Date.now(),
+    });
+  } else {
+    await db.signalLogs.put({
+      id,
+      signalId,
+      date: dateStr,
+      note: note.trim() || undefined,
+      updatedAt: Date.now(),
+    });
+  }
+  scheduleAutoBackup();
+}
+
+export async function seedDefaultSignals(): Promise<void> {
+  const today = todayStr();
+  const defaults: WellnessSignal[] = [
+    {
+      id: `sig-${crypto.randomUUID()}`,
+      name: 'Dor de cabeça',
+      icon: '🤕',
+      group: 'physical',
+      polarity: 'negative',
+      color: '#e11d48',
+      order: 0,
+      archived: false,
+      createdAt: today,
+    },
+    {
+      id: `sig-${crypto.randomUUID()}`,
+      name: 'Dor muscular',
+      icon: '💪',
+      group: 'physical',
+      polarity: 'negative',
+      color: '#ea580c',
+      order: 1,
+      archived: false,
+      createdAt: today,
+    },
+    {
+      id: `sig-${crypto.randomUUID()}`,
+      name: 'Estresse / Ansiedade',
+      icon: '😰',
+      group: 'mental',
+      polarity: 'negative',
+      color: '#d97706',
+      order: 2,
+      archived: false,
+      createdAt: today,
+    },
+    {
+      id: `sig-${crypto.randomUUID()}`,
+      name: 'Cansaço / Fadiga',
+      icon: '😴',
+      group: 'energy',
+      polarity: 'negative',
+      color: '#b45309',
+      order: 3,
+      archived: false,
+      createdAt: today,
+    },
+    {
+      id: `sig-${crypto.randomUUID()}`,
+      name: 'Sono ruim',
+      icon: '🌙',
+      group: 'energy',
+      polarity: 'negative',
+      color: '#475569',
+      order: 4,
+      archived: false,
+      createdAt: today,
+    },
+    {
+      id: `sig-${crypto.randomUUID()}`,
+      name: 'Alta disposição',
+      icon: '⚡',
+      group: 'energy',
+      polarity: 'positive',
+      color: '#10b981',
+      order: 5,
+      archived: false,
+      createdAt: today,
+    },
+  ];
+
+  await db.signals.bulkAdd(defaults);
   scheduleAutoBackup();
 }

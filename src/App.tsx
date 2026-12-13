@@ -6,6 +6,7 @@ import {
   CalendarDays,
   Grid3X3,
   HardDrive,
+  HeartPulse,
   LayoutDashboard,
   ListChecks,
   Moon,
@@ -18,11 +19,12 @@ import { db, DEFAULT_SETTINGS, initializeDatabase } from './db/database';
 import { updateSettings } from './db/actions';
 import { loadDemoData } from './services/demoData';
 import { checkAndFireReminders } from './services/notifications';
-import type { AppView, Habit, HabitStats } from './types/habit';
+import type { AppView, Habit, HabitStats, WellnessSignal } from './types/habit';
 import { formatRelativeTimestamp, todayStr } from './utils/dates';
 import { computeHabitStats } from './utils/habitEngine';
 import { TodayView } from './components/TodayView';
 import { HabitsView } from './components/HabitsView';
+import { WellnessView } from './components/WellnessView';
 import { WeeklyView } from './components/WeeklyView';
 import { MonthlyView } from './components/MonthlyView';
 import { AnnualView } from './components/AnnualView';
@@ -30,6 +32,7 @@ import { StatsView } from './components/StatsView';
 import { SettingsView } from './components/SettingsView';
 import { HabitModal } from './components/HabitModal';
 import { SkipModal } from './components/SkipModal';
+import { SignalModal } from './components/SignalModal';
 
 const NAV_ITEMS: { id: AppView; label: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'today', label: 'Hoje', icon: LayoutDashboard },
@@ -37,6 +40,7 @@ const NAV_ITEMS: { id: AppView; label: string; icon: React.FC<{ className?: stri
   { id: 'monthly', label: 'Mensal', icon: Calendar },
   { id: 'annual', label: 'Anual', icon: Grid3X3 },
   { id: 'habits', label: 'Hábitos', icon: ListChecks },
+  { id: 'wellness', label: 'Bem-estar', icon: HeartPulse },
   { id: 'stats', label: 'Estatísticas', icon: BarChart3 },
   { id: 'settings', label: 'Backup & Config', icon: Settings },
 ];
@@ -53,6 +57,8 @@ export function App() {
   const [habitModalOpen, setHabitModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [skipTarget, setSkipTarget] = useState<{ habit: Habit; dateStr: string } | null>(null);
+  const [signalModalOpen, setSignalModalOpen] = useState(false);
+  const [editingSignal, setEditingSignal] = useState<WellnessSignal | null>(null);
 
   // Toast
   const [toast, setToast] = useState<string | null>(null);
@@ -65,6 +71,10 @@ export function App() {
   useEffect(() => {
     initializeDatabase().then(() => setReady(true));
   }, []);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [view]);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -80,6 +90,8 @@ export function App() {
   const categories = useLiveQuery(() => db.categories.orderBy('order').toArray(), []) ?? [];
   const habits = useLiveQuery(() => db.habits.orderBy('order').toArray(), []) ?? [];
   const entries = useLiveQuery(() => db.entries.toArray(), []) ?? [];
+  const signals = useLiveQuery(() => db.signals.orderBy('order').toArray(), []) ?? [];
+  const signalLogs = useLiveQuery(() => db.signalLogs.toArray(), []) ?? [];
   const settingsRecord = useLiveQuery(() => db.settings.get('settings'), []);
   const settings = settingsRecord ?? DEFAULT_SETTINGS;
 
@@ -324,6 +336,23 @@ export function App() {
             />
           )}
 
+          {view === 'wellness' && (
+            <WellnessView
+              signals={signals}
+              signalLogs={signalLogs}
+              habits={habits}
+              entries={entries}
+              onNewSignal={() => {
+                setEditingSignal(null);
+                setSignalModalOpen(true);
+              }}
+              onEditSignal={(s) => {
+                setEditingSignal(s);
+                setSignalModalOpen(true);
+              }}
+            />
+          )}
+
           {view === 'weekly' && (
             <WeeklyView
               habits={habits}
@@ -360,8 +389,11 @@ export function App() {
             <StatsView
               habits={habits}
               entries={entries}
+              signals={signals}
+              signalLogs={signalLogs}
               statsMap={statsMap}
               onJumpToDay={handleJumpToDay}
+              onOpenWellness={() => setView('wellness')}
             />
           )}
 
@@ -377,14 +409,14 @@ export function App() {
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur border-t border-zinc-200 dark:border-zinc-800 px-1 py-1.5 flex justify-around">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur border-t border-zinc-200 dark:border-zinc-800 px-1 py-1.5 flex justify-between overflow-x-auto gap-0.5">
         {NAV_ITEMS.map((item) => {
           const active = view === item.id;
           return (
             <button
               key={item.id}
               onClick={() => setView(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-xl text-[10px] font-medium transition ${
+              className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-medium transition shrink-0 ${
                 active
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-zinc-500 dark:text-zinc-400'
@@ -421,6 +453,17 @@ export function App() {
           initialDate={skipTarget.dateStr}
           entries={entries}
           onClose={() => setSkipTarget(null)}
+        />
+      )}
+
+      {signalModalOpen && (
+        <SignalModal
+          signal={editingSignal}
+          nextOrder={signals.length}
+          onClose={() => {
+            setSignalModalOpen(false);
+            setEditingSignal(null);
+          }}
         />
       )}
 

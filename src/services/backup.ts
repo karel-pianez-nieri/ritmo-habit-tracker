@@ -8,9 +8,13 @@ import type {
   Habit,
   HabitEntry,
   HabitType,
+  SignalGroup,
+  SignalLog,
+  SignalPolarity,
   SkipReasonTag,
   ThemeMode,
   TimeOfDay,
+  WellnessSignal,
 } from '../types/habit';
 import { todayStr } from '../utils/dates';
 
@@ -34,6 +38,8 @@ const VALID_TIMES = new Set<TimeOfDay>(['morning', 'afternoon', 'evening', 'anyt
 const VALID_STATUSES = new Set<EntryStatus>(['completed', 'partial', 'skipped', 'failed']);
 const VALID_SKIP_REASONS = new Set<SkipReasonTag>(['health', 'travel', 'work', 'rest', 'other']);
 const VALID_THEMES = new Set<ThemeMode>(['light', 'dark', 'system']);
+const VALID_SIGNAL_GROUPS = new Set<SignalGroup>(['physical', 'mental', 'energy']);
+const VALID_SIGNAL_POLARITIES = new Set<SignalPolarity>(['negative', 'positive']);
 
 function safeString(val: unknown, maxLen: number, fallback = ''): string {
   if (typeof val !== 'string') return fallback;
@@ -157,6 +163,53 @@ function sanitizeEntry(raw: unknown): HabitEntry | null {
   };
 }
 
+function sanitizeSignal(raw: unknown, idx: number): WellnessSignal | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = safeString(r.id, 100);
+  const name = safeString(r.name, 80).trim();
+  if (!id || !name) return null;
+
+  const group = VALID_SIGNAL_GROUPS.has(r.group as SignalGroup)
+    ? (r.group as SignalGroup)
+    : 'physical';
+  const polarity = VALID_SIGNAL_POLARITIES.has(r.polarity as SignalPolarity)
+    ? (r.polarity as SignalPolarity)
+    : 'negative';
+  const createdAt =
+    typeof r.createdAt === 'string' && DATE_STR_RE.test(r.createdAt)
+      ? r.createdAt
+      : todayStr();
+
+  return {
+    id,
+    name,
+    icon: safeString(r.icon, 12, '🩺') || '🩺',
+    group,
+    polarity,
+    color: safeColor(r.color, polarity === 'positive' ? '#10b981' : '#e11d48'),
+    order: safeFiniteNumber(r.order, 0, 10000) ?? idx,
+    archived: Boolean(r.archived),
+    createdAt,
+  };
+}
+
+function sanitizeSignalLog(raw: unknown): SignalLog | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const signalId = safeString(r.signalId, 100);
+  const date = typeof r.date === 'string' && DATE_STR_RE.test(r.date) ? r.date : '';
+  if (!signalId || !date) return null;
+
+  return {
+    id: `${signalId}_${date}`,
+    signalId,
+    date,
+    note: safeString(r.note, 500).trim() || undefined,
+    updatedAt: safeFiniteNumber(r.updatedAt, 0, 9_999_999_999_999) ?? Date.now(),
+  };
+}
+
 function sanitizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
   const r = raw as Record<string, unknown>;
@@ -201,22 +254,26 @@ export function isFileSystemAccessSupported(): boolean {
 }
 
 export async function buildBackupPayload(): Promise<BackupPayload> {
-  const [categories, habits, entries, settingsRecord] = await Promise.all([
+  const [categories, habits, entries, signals, signalLogs, settingsRecord] = await Promise.all([
     db.categories.toArray(),
     db.habits.toArray(),
     db.entries.toArray(),
+    db.signals.toArray(),
+    db.signalLogs.toArray(),
     db.settings.get('settings'),
   ]);
 
   const { id: _id, ...settingsWithoutId } = settingsRecord ?? DEFAULT_SETTINGS;
 
   return {
-    version: 1,
+    version: 2,
     app: 'ritmo-habit-tracker',
     exportedAt: new Date().toISOString(),
     categories,
     habits,
     entries,
+    signals,
+    signalLogs,
     settings: settingsWithoutId,
   };
 }
@@ -275,26 +332,50 @@ export async function importBackupFromJson(
     .map((e) => sanitizeEntry(e))
     .filter((e): e is HabitEntry => e !== null);
 
-  await db.transaction('rw', [db.categories, db.habits, db.entries, db.settings], async () => {
-    if (mode === 'replace') {
-      await db.categories.clear();
-      await db.habits.clear();
-      await db.entries.clear();
-    }
+  const signals = Array.isArray(parsed.signals)
+    ? parsed.signals
+        .map((s, idx) => sanitizeSignal(s, idx))
+        .filter((s): s is WellnessSignal => s !== null)
+    : [];
 
-    if (categories.length > 0) {
-      await db.categories.bulkPut(categories);
+  const signalLogs = Array.isArray(parsed.signalLogs)
+    ? parsed.signalLogs
+        .map((l) => sanitizeSignalLog(l))
+        .filter((l): l is SignalLog => l !== null)
+    : [];
+
+  await db.transaction(
+    'rw',
+    [db.categories, db.habits, db.entries, db.signals, db.signalLogs, db.settings],
+    async () => {
+      if (mode === 'replace') {
+        await db.categories.clear();
+        await db.habits.clear();
+        await db.entries.clear();
+        await db.signals.clear();
+        await db.signalLogs.clear();
+      }
+
+      if (categories.length > 0) {
+        await db.categories.bulkPut(categories);
+      }
+      if (habits.length > 0) {
+        await db.habits.bulkPut(habits);
+      }
+      if (entries.length > 0) {
+        await db.entries.bulkPut(entries);
+      }
+      if (signals.length > 0) {
+        await db.signals.bulkPut(signals);
+      }
+      if (signalLogs.length > 0) {
+        await db.signalLogs.bulkPut(signalLogs);
+      }
+      if (parsed.settings && mode === 'replace') {
+        await db.settings.put(sanitizeSettings(parsed.settings));
+      }
     }
-    if (habits.length > 0) {
-      await db.habits.bulkPut(habits);
-    }
-    if (entries.length > 0) {
-      await db.entries.bulkPut(entries);
-    }
-    if (parsed.settings && mode === 'replace') {
-      await db.settings.put(sanitizeSettings(parsed.settings));
-    }
-  });
+  );
 
   return {
     habitsCount: habits.length,

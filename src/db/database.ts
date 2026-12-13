@@ -1,5 +1,12 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { AppSettings, Category, Habit, HabitEntry } from '../types/habit';
+import type {
+  AppSettings,
+  Category,
+  Habit,
+  HabitEntry,
+  SignalLog,
+  WellnessSignal,
+} from '../types/habit';
 
 export interface MetaRecord {
   id: string;
@@ -12,6 +19,8 @@ export class RitmoDatabase extends Dexie {
   categories!: EntityTable<Category, 'id'>;
   habits!: EntityTable<Habit, 'id'>;
   entries!: EntityTable<HabitEntry, 'id'>;
+  signals!: EntityTable<WellnessSignal, 'id'>;
+  signalLogs!: EntityTable<SignalLog, 'id'>;
   settings!: EntityTable<AppSettings, 'id'>;
   meta!: EntityTable<MetaRecord, 'id'>;
 
@@ -21,6 +30,15 @@ export class RitmoDatabase extends Dexie {
       categories: 'id, order',
       habits: 'id, categoryId, order, archived, createdAt',
       entries: 'id, habitId, date, status, [habitId+date]',
+      settings: 'id',
+      meta: 'id',
+    });
+    this.version(2).stores({
+      categories: 'id, order',
+      habits: 'id, categoryId, order, archived, createdAt',
+      entries: 'id, habitId, date, status, [habitId+date]',
+      signals: 'id, group, order, archived, createdAt',
+      signalLogs: 'id, signalId, date, [signalId+date]',
       settings: 'id',
       meta: 'id',
     });
