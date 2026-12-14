@@ -4,17 +4,118 @@
 
 @layer base {
   :root {
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+    /* Semantic surface & border tokens (Light) */
+    --surface-canvas: #fafafa;
+    --surface-card: #ffffff;
+    --surface-subtle: #f4f4f5;
+    --surface-muted: #e4e4e7;
+    --surface-elevated: #ffffff;
+    --border-subtle: rgba(228, 228, 231, 0.9);
+    --border-strong: #d4d4d8;
+
+    /* Semantic text tokens (WCAG AA >= 4.5:1 on light surfaces) */
+    --text-primary: #18181b;
+    --text-secondary: #3f3f46;
+    --text-muted: #52525b;
+
+    /* Semantic accent & status tokens */
+    --accent: #047857;
+    --accent-hover: #065f46;
+    --accent-fg: #ffffff;
+    --accent-text: #047857;
+    --accent-soft: rgba(16, 185, 129, 0.12);
+
+    --danger: #be123c;
+    --danger-text: #be123c;
+    --danger-soft: rgba(244, 63, 94, 0.12);
+
+    --warning: #b45309;
+    --warning-text: #b45309;
+    --warning-soft: rgba(245, 158, 11, 0.15);
+
+    --focus-ring: #047857;
+    --chart-neutral: #e4e4e7;
+    --chart-bar-muted: #71717a;
+
+    accent-color: var(--accent);
+  }
+
+  .dark {
+    /* Semantic surface & border tokens (Dark) */
+    --surface-canvas: #09090b;
+    --surface-card: rgba(24, 24, 27, 0.78);
+    --surface-subtle: #18181b;
+    --surface-muted: #27272a;
+    --surface-elevated: #18181b;
+    --border-subtle: rgba(39, 39, 42, 0.9);
+    --border-strong: #3f3f46;
+
+    /* Semantic text tokens (WCAG AA >= 6:1 on dark surfaces) */
+    --text-primary: #f4f4f5;
+    --text-secondary: #d4d4d8;
+    --text-muted: #a1a1aa;
+
+    /* Semantic accent & status tokens */
+    --accent: #047857;
+    --accent-hover: #059669;
+    --accent-fg: #ffffff;
+    --accent-text: #34d399;
+    --accent-soft: rgba(16, 185, 129, 0.16);
+
+    --danger: #e11d48;
+    --danger-text: #fda4af;
+    --danger-soft: rgba(244, 63, 94, 0.18);
+
+    --warning: #f59e0b;
+    --warning-text: #fbbf24;
+    --warning-soft: rgba(245, 158, 11, 0.18);
+
+    --focus-ring: #34d399;
+    --chart-neutral: #27272a;
+    --chart-bar-muted: #71717a;
   }
 
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   body {
     margin: 0;
     min-height: 100dvh;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+  }
+
+  /* Consistent keyboard focus ring across all interactive controls */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Keep numeric readouts aligned across updates */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 120ms !important;
   }
 }
 
@@ -29,12 +130,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.3);
+  background: rgba(113, 113, 122, 0.35);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.5);
+  background: rgba(113, 113, 122, 0.55);
 }
 
 /* Refined neutral diagonal hatch pattern for skipped (protected) days */

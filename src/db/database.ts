@@ -48,10 +48,10 @@ export class RitmoDatabase extends Dexie {
 export const db = new RitmoDatabase();
 
 export const DEFAULT_CATEGORIES: Category[] = [
-  { id: 'cat-saude', name: 'Saúde & Corpo', color: '#10b981', icon: '💪', order: 0 },
-  { id: 'cat-mente', name: 'Mente & Foco', color: '#0d9488', icon: '🧠', order: 1 },
-  { id: 'cat-estudo', name: 'Estudo & Trabalho', color: '#d97706', icon: '📚', order: 2 },
-  { id: 'cat-estilo', name: 'Estilo de Vida', color: '#ea580c', icon: '✨', order: 3 },
+  { id: 'cat-saude', name: 'Saúde & Corpo', color: '#047857', icon: '💪', order: 0 },
+  { id: 'cat-mente', name: 'Mente & Foco', color: '#0f766e', icon: '🧠', order: 1 },
+  { id: 'cat-estudo', name: 'Estudo & Trabalho', color: '#b45309', icon: '📚', order: 2 },
+  { id: 'cat-estilo', name: 'Estilo de Vida', color: '#c2410c', icon: '✨', order: 3 },
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {

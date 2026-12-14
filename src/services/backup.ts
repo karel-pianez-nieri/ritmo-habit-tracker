@@ -46,7 +46,7 @@ function safeString(val: unknown, maxLen: number, fallback = ''): string {
   return val.slice(0, maxLen);
 }
 
-function safeColor(val: unknown, fallback = '#10b981'): string {
+function safeColor(val: unknown, fallback = '#047857'): string {
   return typeof val === 'string' && HEX_COLOR_RE.test(val) ? val : fallback;
 }
 
@@ -187,7 +187,7 @@ function sanitizeSignal(raw: unknown, idx: number): WellnessSignal | null {
     icon: safeString(r.icon, 12, '🩺') || '🩺',
     group,
     polarity,
-    color: safeColor(r.color, polarity === 'positive' ? '#10b981' : '#e11d48'),
+    color: safeColor(r.color, polarity === 'positive' ? '#047857' : '#e11d48'),
     order: safeFiniteNumber(r.order, 0, 10000) ?? idx,
     archived: Boolean(r.archived),
     createdAt,

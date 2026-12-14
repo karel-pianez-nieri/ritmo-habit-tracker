@@ -214,16 +214,16 @@ export const TIME_OF_DAY_LABELS: Record<TimeOfDay, { label: string; emoji: strin
 };
 
 export const HABIT_COLORS = [
-  '#10b981', // Emerald
-  '#0d9488', // Teal
-  '#65a30d', // Lime / Olive
-  '#d97706', // Amber
-  '#ea580c', // Terracotta / Orange
-  '#e11d48', // Rose
-  '#0891b2', // Deep Cyan
-  '#475569', // Slate
-  '#16a34a', // Forest Green
-  '#b45309', // Warm Ochre
+  '#047857', // Deep Emerald (5.48:1 with white)
+  '#0f766e', // Deep Teal (5.47:1 with white)
+  '#4d7c0f', // Olive Green (4.99:1 with white)
+  '#b45309', // Warm Ochre (5.02:1 with white)
+  '#c2410c', // Terracotta (5.18:1 with white)
+  '#e11d48', // Crimson Rose (4.70:1 with white)
+  '#0e7490', // Deep Cyan (5.36:1 with white)
+  '#475569', // Slate (7.58:1 with white)
+  '#15803d', // Forest Green (5.02:1 with white)
+  '#9a3412', // Rust Bronze (7.31:1 with white)
 ];
 
 export const HABIT_ICONS = [

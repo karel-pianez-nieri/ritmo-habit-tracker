@@ -27,7 +27,6 @@ import {
   getWeekday,
   MONTH_SHORT,
   parseDate,
-  todayStr,
 } from '../utils/dates';
 import {
   buildSignalLogMap,
@@ -35,11 +34,14 @@ import {
   computeWellnessHabitCorrelations,
   getSignalLog,
 } from '../utils/wellnessEngine';
+import { getContrastForeground } from '../utils/colors';
 import {
   saveSignalNote,
   seedDefaultSignals,
   toggleSignalDate,
 } from '../db/actions';
+import { useToday } from '../hooks/useToday';
+import { CalendarHeatmapGrid, type HeatmapCellData } from './ui/CalendarHeatmapGrid';
 
 interface WellnessViewProps {
   signals: WellnessSignal[];
@@ -58,7 +60,7 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
   onNewSignal,
   onEditSignal,
 }) => {
-  const today = todayStr();
+  const today = useToday();
   const [selectedDate, setSelectedDate] = useState(today);
   const [groupFilter, setGroupFilter] = useState<SignalGroup | 'all'>('all');
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -72,15 +74,8 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
   const [filterSignalId, setFilterSignalId] = useState<string>('all');
   const [filterHabitId, setFilterHabitId] = useState<string>('all');
 
-  // History strip focus & floating tooltip
+  // History strip focus
   const [historySignalId, setHistorySignalId] = useState<string>('');
-  const [tooltip, setTooltip] = useState<{
-    date: string;
-    label: string;
-    note?: string;
-    x: number;
-    y: number;
-  } | null>(null);
 
   const logMap = useMemo(() => buildSignalLogMap(signalLogs), [signalLogs]);
   const activeSignals = useMemo(
@@ -170,31 +165,64 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
     };
   }, [today]);
 
+  const historyCellWeeks = useMemo<HeatmapCellData[][]>(() => {
+    if (!focusedHistorySignal) return [];
+    return historyWeeks.map((week) =>
+      week.map((d): HeatmapCellData => {
+        const outOfWindow = d < window365Start || d > today;
+        if (outOfWindow) {
+          return {
+            date: d,
+            hidden: true,
+            className: '',
+            label: '',
+          };
+        }
+        const log = getSignalLog(logMap, focusedHistorySignal.id, d);
+        const label = log
+          ? `Teve ${focusedHistorySignal.icon} ${focusedHistorySignal.name}`
+          : 'Não teve';
+        return {
+          date: d,
+          isHighlighted: d === selectedDate || d === today,
+          className: log
+            ? 'border border-black/5 dark:border-white/10'
+            : 'bg-zinc-200/80 dark:bg-zinc-800/80',
+          style: log ? { backgroundColor: focusedHistorySignal.color } : undefined,
+          label,
+          sublabel: log?.note ? `"${log.note}"` : undefined,
+        };
+      })
+    );
+  }, [historyWeeks, window365Start, today, focusedHistorySignal, logMap, selectedDate]);
+
   if (activeSignals.length === 0) {
     return (
       <div className="max-w-2xl mx-auto py-16 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto mb-5">
-          <HeartPulse className="w-8 h-8" />
+        <div className="w-16 h-16 rounded-2xl bg-[var(--danger-soft)] text-[var(--danger-text)] flex items-center justify-center mx-auto mb-5">
+          <HeartPulse className="w-8 h-8" aria-hidden="true" />
         </div>
-        <h2 className="text-2xl font-semibold tracking-tight mb-2">
+        <h1 className="text-2xl font-semibold tracking-tight mb-2">
           Bem-estar & Sintomas
-        </h2>
-        <p className="text-zinc-500 dark:text-zinc-400 max-w-md mx-auto mb-8 text-sm leading-relaxed">
+        </h1>
+        <p className="text-[var(--text-muted)] max-w-md mx-auto mb-8 text-sm leading-relaxed">
           Marque rapidamente dores físicas, sintomas ou estados de energia/humor (marcação binária: marcou = teve, não marcou = não teve) e descubra como seus hábitos se cruzam com eles.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
           <button
+            type="button"
             onClick={() => seedDefaultSignals()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm transition cursor-pointer shadow-sm"
+            className="inline-flex items-center gap-2 px-5 min-h-11 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] font-medium text-sm transition-colors cursor-pointer shadow-sm"
           >
-            <Sparkles className="w-4 h-4" />
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
             Criar sinais sugeridos
           </button>
           <button
+            type="button"
             onClick={onNewSignal}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-medium text-sm transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 min-h-11 rounded-xl bg-[var(--surface-muted)] hover:opacity-90 text-[var(--text-primary)] font-medium text-sm transition-opacity cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
             Criar personalizado
           </button>
         </div>
@@ -206,32 +234,42 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
     <div className="space-y-6">
       {/* Top Date & Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-xl p-1">
+        <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+          <div
+            role="group"
+            aria-label="Navegação de data"
+            className="flex items-center gap-1 bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-1"
+          >
             <button
+              type="button"
               onClick={() => setSelectedDate(addDays(selectedDate, -1))}
-              className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+              className="min-w-10 min-h-10 sm:min-w-8 sm:min-h-8 rounded-lg flex items-center justify-center hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+              aria-label="Dia anterior"
               title="Dia anterior"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => setSelectedDate(today)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+              aria-pressed={selectedDate === today}
+              className={`px-3 min-h-10 sm:min-h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 selectedDate === today
                   ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               Hoje
             </button>
             <button
+              type="button"
               onClick={() => setSelectedDate(addDays(selectedDate, 1))}
               disabled={selectedDate >= today}
-              className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+              className="min-w-10 min-h-10 sm:min-w-8 sm:min-h-8 rounded-lg flex items-center justify-center hover:bg-[var(--surface-subtle)] transition-colors disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              aria-label="Próximo dia"
               title="Próximo dia"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -239,7 +277,7 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
             <h1 className="text-lg sm:text-xl font-semibold tracking-tight">
               Bem-estar & Sintomas
             </h1>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 capitalize">
+            <p className="text-xs text-[var(--text-muted)] capitalize">
               {formatDateLong(selectedDate)} • {markedTodayCount} marcado
               {markedTodayCount !== 1 ? 's' : ''}
             </p>
@@ -247,10 +285,11 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
         </div>
 
         <button
+          type="button"
           onClick={onNewSignal}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition cursor-pointer self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 px-3.5 min-h-10 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium transition-colors cursor-pointer self-start sm:self-auto"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4" aria-hidden="true" />
           Novo sinal
         </button>
       </div>
@@ -258,15 +297,17 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
       {/* SECTION 1: Binary Daily Check-in */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div role="group" aria-label="Filtrar por grupo" className="flex flex-wrap items-center gap-1.5">
             {(['all', 'physical', 'mental', 'energy'] as const).map((g) => (
               <button
                 key={g}
+                type="button"
+                aria-pressed={groupFilter === g}
                 onClick={() => setGroupFilter(g)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                className={`px-3 min-h-9 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                   groupFilter === g
                     ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                    : 'bg-white dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                    : 'bg-[var(--surface-card)] text-[var(--text-muted)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {g === 'all'
@@ -276,7 +317,7 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
             ))}
           </div>
 
-          <span className="text-[11px] text-zinc-400">
+          <span className="text-xs text-[var(--text-muted)]">
             Marque apenas o que aconteceu neste dia
           </span>
         </div>
@@ -286,37 +327,44 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
             const log = getSignalLog(logMap, signal.id, selectedDate);
             const isMarked = Boolean(log);
             const stats = statsMap.get(signal.id);
+            const checkFg = getContrastForeground(signal.color);
 
             return (
               <div
                 key={signal.id}
-                className={`group rounded-2xl border transition-all p-3.5 ${
+                className={`group rounded-2xl border transition-colors p-3.5 ${
                   isMarked
-                    ? 'bg-white dark:bg-zinc-900 shadow-xs'
-                    : 'bg-white/70 dark:bg-zinc-900/50 border-zinc-200/80 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                    ? 'bg-[var(--surface-card)] shadow-xs'
+                    : 'bg-[var(--surface-card)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
                 }`}
                 style={
                   isMarked
                     ? {
                         borderColor: signal.color,
-                        backgroundColor: `${signal.color}0d`,
+                        backgroundColor: `${signal.color}12`,
                       }
                     : undefined
                 }
               >
-                <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
+                    aria-pressed={isMarked}
                     onClick={() => toggleSignalDate(signal.id, selectedDate, log)}
-                    className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                    className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer rounded-xl"
                   >
                     <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition ${
+                      aria-hidden="true"
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                         isMarked
-                          ? 'text-white shadow-xs'
-                          : 'bg-zinc-100 dark:bg-zinc-800 text-base'
+                          ? 'shadow-xs'
+                          : 'bg-[var(--surface-subtle)] text-base'
                       }`}
-                      style={isMarked ? { backgroundColor: signal.color } : undefined}
+                      style={
+                        isMarked
+                          ? { backgroundColor: signal.color, color: checkFg }
+                          : undefined
+                      }
                     >
                       {isMarked ? (
                         <Check className="w-4 h-4 stroke-[2.5]" />
@@ -326,16 +374,21 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
                     </div>
 
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                      <div className="text-sm font-medium text-[var(--text-primary)] truncate">
                         {isMarked ? `${signal.icon} ${signal.name}` : signal.name}
                       </div>
-                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <div className="text-xs text-[var(--text-muted)]">
                         {isMarked ? (
-                          <span style={{ color: signal.color }} className="font-medium">
+                          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                            <span
+                              className="w-2 h-2 rounded-full inline-block"
+                              style={{ backgroundColor: signal.color }}
+                              aria-hidden="true"
+                            />
                             Registrado em {formatDateShort(selectedDate)}
                           </span>
                         ) : (
-                          <span>
+                          <span className="tabular-nums">
                             {stats ? `${stats.count30d}x nos últimos 30d` : 'Não marcado'}
                           </span>
                         )}
@@ -343,7 +396,7 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-0.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     {isMarked && (
                       <button
                         type="button"
@@ -355,63 +408,72 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
                             setNoteDraft(log?.note ?? '');
                           }
                         }}
-                        className={`p-1.5 rounded-lg transition cursor-pointer ${
+                        aria-label={`Observação de ${signal.name}`}
+                        aria-expanded={editingNoteId === signal.id}
+                        className={`min-w-9 min-h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                           log?.note
-                            ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
-                            : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+                            ? 'text-[var(--accent-text)] bg-[var(--accent-soft)]'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
                         }`}
                         title="Adicionar observação"
                       >
-                        <MessageSquare className="w-3.5 h-3.5" />
+                        <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => onEditSignal(signal)}
-                      className="p-1.5 rounded-lg text-zinc-300 dark:text-zinc-700 group-hover:text-zinc-500 dark:group-hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+                      aria-label={`Editar ${signal.name}`}
+                      className="min-w-9 min-h-9 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
                       title="Editar sinal"
                     >
-                      <Pencil className="w-3.5 h-3.5" />
+                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
 
                 {isMarked && log?.note && editingNoteId !== signal.id && (
-                  <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400 italic pl-12">
+                  <p className="mt-2 text-xs text-[var(--text-muted)] italic pl-12 break-words">
                     📝 {log.note}
                   </p>
                 )}
 
                 {editingNoteId === signal.id && (
-                  <div className="mt-2.5 pt-2.5 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center gap-1.5">
+                  <div className="mt-2.5 pt-2.5 border-t border-[var(--border-subtle)] flex items-center gap-1.5">
                     <input
                       type="text"
                       value={noteDraft}
+                      aria-label={`Nota para ${signal.name}`}
                       onChange={(e) => setNoteDraft(e.target.value)}
                       placeholder="Nota opcional (ex: à tarde)..."
-                      className="flex-1 px-2.5 py-1.5 rounded-lg text-xs bg-zinc-100 dark:bg-zinc-800 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="flex-1 min-w-0 px-2.5 py-2 rounded-lg text-xs bg-[var(--surface-subtle)]"
                       onKeyDown={async (e) => {
                         if (e.key === 'Enter') {
                           await saveSignalNote(signal.id, selectedDate, noteDraft, log);
+                          setEditingNoteId(null);
+                        } else if (e.key === 'Escape') {
                           setEditingNoteId(null);
                         }
                       }}
                       autoFocus
                     />
                     <button
+                      type="button"
                       onClick={async () => {
                         await saveSignalNote(signal.id, selectedDate, noteDraft, log);
                         setEditingNoteId(null);
                       }}
-                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium cursor-pointer"
+                      className="px-3 min-h-9 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
                     >
                       Salvar
                     </button>
                     <button
+                      type="button"
+                      aria-label="Cancelar nota"
                       onClick={() => setEditingNoteId(null)}
-                      className="p-1 text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                      className="min-w-9 min-h-9 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 )}
@@ -422,17 +484,17 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
       </section>
 
       {/* SECTION 2: Cross-Analysis (Sintomas × Hábitos) */}
-      <section className="bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <section className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <GitCompareArrows className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
+              <GitCompareArrows className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
               <h2 className="text-sm font-semibold">
                 Cruzamento: Sintomas × Hábitos
               </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-[var(--text-muted)]">
                 {lagDays === 0
                   ? 'Compara o hábito e o sinal registrados no mesmo dia'
                   : 'Compara o hábito no dia D com o sinal no dia seguinte (D+1)'}
@@ -442,46 +504,62 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
 
           {/* Controls */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl p-0.5 text-[11px] font-medium">
+            <div
+              role="group"
+              aria-label="Janela temporal"
+              className="flex items-center gap-1 bg-[var(--surface-subtle)] rounded-xl p-0.5 text-xs font-medium"
+            >
               <button
+                type="button"
+                aria-pressed={lagDays === 0}
                 onClick={() => setLagDays(0)}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                className={`px-2.5 min-h-9 rounded-lg transition-colors cursor-pointer ${
                   lagDays === 0
-                    ? 'bg-white dark:bg-zinc-700 shadow-xs text-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500'
+                    ? 'bg-[var(--surface-card)] shadow-xs text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)]'
                 }`}
               >
                 Mesmo dia
               </button>
               <button
+                type="button"
+                aria-pressed={lagDays === 1}
                 onClick={() => setLagDays(1)}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                className={`px-2.5 min-h-9 rounded-lg transition-colors cursor-pointer ${
                   lagDays === 1
-                    ? 'bg-white dark:bg-zinc-700 shadow-xs text-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500'
+                    ? 'bg-[var(--surface-card)] shadow-xs text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)]'
                 }`}
               >
                 Dia seguinte (D+1)
               </button>
             </div>
 
-            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl p-0.5 text-[11px] font-medium">
+            <div
+              role="group"
+              aria-label="Direção da análise"
+              className="flex items-center gap-1 bg-[var(--surface-subtle)] rounded-xl p-0.5 text-xs font-medium"
+            >
               <button
+                type="button"
+                aria-pressed={perspective === 'habit_to_signal'}
                 onClick={() => setPerspective('habit_to_signal')}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                className={`px-2.5 min-h-9 rounded-lg transition-colors cursor-pointer ${
                   perspective === 'habit_to_signal'
-                    ? 'bg-white dark:bg-zinc-700 shadow-xs text-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500'
+                    ? 'bg-[var(--surface-card)] shadow-xs text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)]'
                 }`}
               >
                 Hábito → Sinal
               </button>
               <button
+                type="button"
+                aria-pressed={perspective === 'signal_to_habit'}
                 onClick={() => setPerspective('signal_to_habit')}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                className={`px-2.5 min-h-9 rounded-lg transition-colors cursor-pointer ${
                   perspective === 'signal_to_habit'
-                    ? 'bg-white dark:bg-zinc-700 shadow-xs text-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500'
+                    ? 'bg-[var(--surface-card)] shadow-xs text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)]'
                 }`}
               >
                 Sinal → Hábito
@@ -494,8 +572,9 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={filterSignalId}
+            aria-label="Filtrar correlações por sinal"
             onChange={(e) => setFilterSignalId(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none"
+            className="px-3 min-h-9 rounded-xl bg-[var(--surface-subtle)] text-xs font-medium text-[var(--text-secondary)]"
           >
             <option value="all">Todos os sinais</option>
             {activeSignals.map((s) => (
@@ -507,8 +586,9 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
 
           <select
             value={filterHabitId}
+            aria-label="Filtrar correlações por hábito"
             onChange={(e) => setFilterHabitId(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none"
+            className="px-3 min-h-9 rounded-xl bg-[var(--surface-subtle)] text-xs font-medium text-[var(--text-secondary)]"
           >
             <option value="all">Todos os hábitos</option>
             {activeHabits.map((h) => (
@@ -521,7 +601,7 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
 
         {/* Correlation Cards */}
         {correlations.length === 0 ? (
-          <div className="p-6 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 text-center text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="p-6 rounded-xl bg-[var(--surface-subtle)] text-center text-xs text-[var(--text-muted)]">
             Ainda não há registros suficientes para encontrar padrões estatísticos com esses filtros (mínimo de alguns dias com e sem cada hábito/sinal). Continue marcando seus dias!
           </div>
         ) : (
@@ -551,10 +631,10 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
               return (
                 <div
                   key={`${c.signalId}-${c.habitId}-${c.lagDays}`}
-                  className="p-3.5 rounded-xl bg-zinc-50/90 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-800 space-y-2.5"
+                  className="p-3.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-subtle)] space-y-2.5"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
                       {isHabitToSignal ? (
                         <>
                           Quando você cumpre{' '}
@@ -566,11 +646,11 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
                             {c.signalIcon} {c.signalName}
                           </strong>{' '}
                           {c.lagDays === 1 ? 'no dia seguinte ' : ''}ocorre em{' '}
-                          <strong className="text-zinc-900 dark:text-zinc-100">
+                          <strong className="text-[var(--text-primary)] tabular-nums">
                             {c.signalRateWhenHabitDone}%
                           </strong>{' '}
                           dos dias (vs{' '}
-                          <strong>{c.signalRateWhenHabitMissed}%</strong> quando não cumpre).
+                          <strong className="tabular-nums">{c.signalRateWhenHabitMissed}%</strong> quando não cumpre).
                         </>
                       ) : (
                         <>
@@ -583,20 +663,20 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
                             {c.habitIcon} {c.habitName}
                           </strong>{' '}
                           em{' '}
-                          <strong className="text-zinc-900 dark:text-zinc-100">
+                          <strong className="text-[var(--text-primary)] tabular-nums">
                             {c.habitRateWhenSignalPresent}%
                           </strong>{' '}
                           dos dias (vs{' '}
-                          <strong>{c.habitRateWhenSignalAbsent}%</strong> sem o sinal).
+                          <strong className="tabular-nums">{c.habitRateWhenSignalAbsent}%</strong> sem o sinal).
                         </>
                       )}
                     </div>
 
                     <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold shrink-0 ${
+                      className={`px-2 py-0.5 rounded-md text-xs font-semibold shrink-0 tabular-nums ${
                         isBeneficial
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                          : 'bg-[var(--danger-soft)] text-[var(--danger-text)]'
                       }`}
                     >
                       {lift > 0 ? '+' : ''}
@@ -605,12 +685,12 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
                   </div>
 
                   {/* Mini comparison bars */}
-                  <div className="space-y-1.5 text-[11px]">
+                  <div className="space-y-1.5 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="w-36 truncate text-zinc-500 dark:text-zinc-400">
+                      <span className="w-28 sm:w-36 truncate text-[var(--text-muted)]">
                         {leftLabel}
                       </span>
-                      <div className="flex-1 h-2 rounded-full bg-zinc-200 dark:bg-zinc-700/70 overflow-hidden">
+                      <div className="flex-1 h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
                         <div
                           className="h-full rounded-full"
                           style={{
@@ -619,23 +699,23 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
                           }}
                         />
                       </div>
-                      <span className="w-8 text-right font-semibold">{leftPct}%</span>
+                      <span className="w-9 text-right font-semibold tabular-nums">{leftPct}%</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="w-36 truncate text-zinc-500 dark:text-zinc-400">
+                      <span className="w-28 sm:w-36 truncate text-[var(--text-muted)]">
                         {rightLabel}
                       </span>
-                      <div className="flex-1 h-2 rounded-full bg-zinc-200 dark:bg-zinc-700/70 overflow-hidden">
+                      <div className="flex-1 h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-zinc-400 dark:bg-zinc-500"
+                          className="h-full rounded-full bg-zinc-500"
                           style={{ width: `${rightPct}%` }}
                         />
                       </div>
-                      <span className="w-8 text-right font-semibold">{rightPct}%</span>
+                      <span className="w-9 text-right font-semibold tabular-nums">{rightPct}%</span>
                     </div>
                   </div>
 
-                  <div className="text-[10px] text-zinc-400">
+                  <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
                     {c.sampleSize} dias analisados • {c.signalOccurrences} ocorrências de{' '}
                     {c.signalName}
                   </div>
@@ -646,20 +726,21 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
         )}
       </section>
 
-      {/* SECTION 3: Frequency & 365-Day Heatmap */}
+      {/* SECTION 3: Frequency & 365-Day Heatmap (using shared CalendarHeatmapGrid) */}
       {focusedHistorySignal && (
-        <section className="bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <section className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold">Histórico dos últimos 365 dias</h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Clique em qualquer quadrado para abrir aquele dia e ajustar a marcação
+              <p className="text-xs text-[var(--text-muted)]">
+                Toque em qualquer quadrado para abrir aquele dia e ajustar a marcação
               </p>
             </div>
             <select
               value={focusedHistorySignal.id}
+              aria-label="Selecionar sinal para histórico de 365 dias"
               onChange={(e) => setHistorySignalId(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs font-medium focus:outline-none"
+              className="px-3 min-h-9 rounded-xl bg-[var(--surface-subtle)] text-xs font-medium"
             >
               {activeSignals.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -669,141 +750,43 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
             </select>
           </div>
 
-          <div className="relative">
-            <div className="overflow-x-auto pb-2">
-              <div className="inline-block">
-                {/* Month labels aligned to week columns */}
-                <div className="flex gap-[3px] pl-7 mb-1 text-[10px] text-zinc-500 dark:text-zinc-400 select-none">
-                  {historyWeeks.map((_, wIdx) => (
-                    <div
-                      key={wIdx}
-                      className="w-[11px] sm:w-3 overflow-visible whitespace-nowrap"
-                    >
-                      {historyMonthByWeek.get(wIdx) ?? ''}
-                    </div>
-                  ))}
-                </div>
+          <CalendarHeatmapGrid
+            weeks={historyCellWeeks}
+            monthByWeek={historyMonthByWeek}
+            onSelectDate={setSelectedDate}
+            gridAriaLabel={`Histórico de 365 dias de ${focusedHistorySignal.name}`}
+          />
 
-                <div className="flex gap-1">
-                  {/* Weekday axis */}
-                  <div className="flex flex-col justify-between pr-1 text-[10px] text-zinc-400 dark:text-zinc-500 select-none py-0.5 w-6">
-                    <span></span>
-                    <span>Seg</span>
-                    <span></span>
-                    <span>Qua</span>
-                    <span></span>
-                    <span>Sex</span>
-                    <span></span>
-                  </div>
-
-                  {/* 52/53 week columns */}
-                  <div className="flex gap-[3px]">
-                    {historyWeeks.map((week, wIdx) => (
-                      <div key={wIdx} className="flex flex-col gap-[3px]">
-                        {week.map((d) => {
-                          const outOfWindow = d < window365Start || d > today;
-                          if (outOfWindow) {
-                            return (
-                              <div
-                                key={d}
-                                className="w-[11px] h-[11px] sm:w-3 sm:h-3 opacity-0 pointer-events-none"
-                              />
-                            );
-                          }
-                          const log = getSignalLog(logMap, focusedHistorySignal.id, d);
-                          const isSelected = d === selectedDate;
-                          const isTodayCell = d === today;
-                          const label = log
-                            ? `Teve ${focusedHistorySignal.icon} ${focusedHistorySignal.name}`
-                            : 'Não teve';
-
-                          return (
-                            <button
-                              key={d}
-                              type="button"
-                              onClick={() => setSelectedDate(d)}
-                              onMouseEnter={(e) => {
-                                const rect = e.currentTarget.getBoundingClientRect();
-                                setTooltip({
-                                  date: d,
-                                  label,
-                                  note: log?.note,
-                                  x: rect.left + rect.width / 2,
-                                  y: rect.top,
-                                });
-                              }}
-                              onMouseLeave={() => setTooltip(null)}
-                              className={`w-[11px] h-[11px] sm:w-3 sm:h-3 rounded-[3px] transition-transform hover:scale-125 focus:outline-none cursor-pointer ${
-                                log
-                                  ? 'border border-black/5 dark:border-white/10'
-                                  : 'bg-zinc-200/70 dark:bg-zinc-800/80'
-                              } ${
-                                isSelected || isTodayCell
-                                  ? 'ring-1 ring-offset-1 ring-zinc-900 dark:ring-white dark:ring-offset-zinc-950'
-                                  : ''
-                              }`}
-                              style={
-                                log
-                                  ? { backgroundColor: focusedHistorySignal.color }
-                                  : undefined
-                              }
-                              aria-label={`${d}: ${label}`}
-                            />
-                          );
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {tooltip && (
-              <div
-                className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-full px-2.5 py-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-zinc-50 dark:text-zinc-900 text-xs shadow-lg border border-zinc-800 dark:border-zinc-200 whitespace-nowrap"
-                style={{ left: tooltip.x, top: tooltip.y - 8 }}
-              >
-                <div className="font-semibold">{formatDateLong(tooltip.date)}</div>
-                <div className="text-zinc-300 dark:text-zinc-600">{tooltip.label}</div>
-                {tooltip.note && (
-                  <div className="text-[11px] text-emerald-300 dark:text-emerald-700 mt-0.5">
-                    "{tooltip.note}"
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400 pt-1">
-            <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)] pt-1">
+            <div className="flex flex-wrap items-center gap-4 tabular-nums">
               <span>
                 30d:{' '}
-                <strong className="text-zinc-900 dark:text-zinc-100">
+                <strong className="text-[var(--text-primary)]">
                   {statsMap.get(focusedHistorySignal.id)?.count30d ?? 0}x
                 </strong>
               </span>
               <span>
                 90d:{' '}
-                <strong className="text-zinc-900 dark:text-zinc-100">
+                <strong className="text-[var(--text-primary)]">
                   {statsMap.get(focusedHistorySignal.id)?.count90d ?? 0}x
                 </strong>
               </span>
               <span>
                 365d:{' '}
-                <strong className="text-zinc-900 dark:text-zinc-100">
+                <strong className="text-[var(--text-primary)]">
                   {statsMap.get(focusedHistorySignal.id)?.count365d ?? 0}x
                 </strong>
               </span>
               <span>
                 Última vez:{' '}
-                <strong className="text-zinc-900 dark:text-zinc-100">
+                <strong className="text-[var(--text-primary)]">
                   {statsMap.get(focusedHistorySignal.id)?.lastDate
                     ? formatDateShort(statsMap.get(focusedHistorySignal.id)!.lastDate!)
                     : 'Nunca'}
                 </strong>
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px]">
+            <div className="flex items-center gap-3 text-xs">
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className="w-3 h-3 rounded-[3px] inline-block"
@@ -812,7 +795,7 @@ export const WellnessView: React.FC<WellnessViewProps> = ({
                 Teve
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-[3px] bg-zinc-200/70 dark:bg-zinc-800/80 inline-block" />
+                <span className="w-3 h-3 rounded-[3px] bg-zinc-200 dark:bg-zinc-800 inline-block" />
                 Não teve
               </span>
             </div>

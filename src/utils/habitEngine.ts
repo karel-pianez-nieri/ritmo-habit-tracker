@@ -41,7 +41,9 @@ export function isImplicitFailure(
 
 export function isHabitActiveOnDate(habit: Habit, dateStr: string): boolean {
   if (dateStr < habit.createdAt) return false;
-  if (habit.archived && habit.archivedAt && dateStr > habit.archivedAt) return false;
+  if (habit.archived) {
+    if (!habit.archivedAt || dateStr > habit.archivedAt) return false;
+  }
   return true;
 }
 
@@ -145,6 +147,19 @@ export function getFlexiblePeriodProgress(
   return null;
 }
 
+export function groupEntriesByHabit(entries: HabitEntry[]): Map<string, HabitEntry[]> {
+  const map = new Map<string, HabitEntry[]>();
+  for (const e of entries) {
+    let list = map.get(e.habitId);
+    if (!list) {
+      list = [];
+      map.set(e.habitId, list);
+    }
+    list.push(e);
+  }
+  return map;
+}
+
 /**
  * Computes streaks, Habit Score (0-100 EWMA frozen on skips), completion rates,
  * weekday breakdown, quantitative totals, and skip reasons for a single habit.
@@ -153,9 +168,10 @@ export function computeHabitStats(
   habit: Habit,
   entries: HabitEntry[],
   weekStartsOn: 0 | 1 = 1,
-  referenceDate: string = todayStr()
+  referenceDate: string = todayStr(),
+  prefilteredEntries?: HabitEntry[]
 ): HabitStats {
-  const habitEntries = entries.filter((e) => e.habitId === habit.id);
+  const habitEntries = prefilteredEntries ?? entries.filter((e) => e.habitId === habit.id);
   const entryMap = new Map<string, HabitEntry>();
   for (const e of habitEntries) {
     entryMap.set(e.date, e);

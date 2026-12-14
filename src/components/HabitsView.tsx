@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronRight,
   Flame,
   GripVertical,
@@ -51,44 +53,59 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
       .sort((a, b) => a.order - b.order);
   }, [habits, statusTab, categoryFilter, search]);
 
-  const handleDrop = async (targetId: string) => {
-    if (!draggedId || draggedId === targetId) return;
+  const reorderRelative = async (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
     const allSorted = habits
       .filter((h) => !h.archived)
       .sort((a, b) => a.order - b.order)
       .map((h) => h.id);
-    const fromIdx = allSorted.indexOf(draggedId);
+    const fromIdx = allSorted.indexOf(sourceId);
     const toIdx = allSorted.indexOf(targetId);
     if (fromIdx === -1 || toIdx === -1) return;
     allSorted.splice(fromIdx, 1);
-    allSorted.splice(toIdx, 0, draggedId);
-    setDraggedId(null);
+    allSorted.splice(toIdx, 0, sourceId);
     await reorderHabits(allSorted);
+  };
+
+  const handleDrop = async (targetId: string) => {
+    if (!draggedId) return;
+    const src = draggedId;
+    setDraggedId(null);
+    await reorderRelative(src, targetId);
+  };
+
+  const handleMoveStep = async (index: number, delta: -1 | 1) => {
+    const current = filteredHabits[index];
+    const adjacent = filteredHabits[index + delta];
+    if (!current || !adjacent) return;
+    await reorderRelative(current.id, adjacent.id);
   };
 
   if (habits.length === 0) {
     return (
       <div className="max-w-2xl mx-auto py-16 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-5">
-          <Sparkles className="w-8 h-8" />
+        <div className="w-16 h-16 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center mx-auto mb-5">
+          <Sparkles className="w-8 h-8" aria-hidden="true" />
         </div>
-        <h2 className="text-2xl font-semibold tracking-tight mb-2">
+        <h1 className="text-2xl font-semibold tracking-tight mb-2">
           Nenhum hábito criado ainda
-        </h2>
-        <p className="text-zinc-500 dark:text-zinc-400 max-w-md mx-auto mb-8 text-sm leading-relaxed">
-          Crie seus hábitos binários, quantitativos ou a evitar e clique em qualquer hábito para editar detalhes, metas ou pulos.
+        </h1>
+        <p className="text-[var(--text-muted)] max-w-md mx-auto mb-8 text-sm leading-relaxed">
+          Crie seus hábitos binários, quantitativos ou a evitar e toque em qualquer hábito para editar detalhes, metas ou pulos.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
           <button
+            type="button"
             onClick={onNewHabit}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm transition cursor-pointer shadow-sm"
+            className="inline-flex items-center gap-2 px-5 min-h-11 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] font-medium text-sm transition-colors cursor-pointer shadow-sm"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
             Criar primeiro hábito
           </button>
           <button
+            type="button"
             onClick={onLoadDemo}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-medium text-sm transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 min-h-11 rounded-xl bg-[var(--surface-muted)] hover:opacity-90 text-[var(--text-primary)] font-medium text-sm transition-opacity cursor-pointer"
           >
             Carregar dados de demonstração
           </button>
@@ -103,31 +120,39 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Hábitos</h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Clique em um hábito para editar • Arraste para reordenar
+          <p className="text-xs text-[var(--text-muted)] mt-0.5">
+            Toque em um hábito para editar • Use as setas ou arraste para reordenar
           </p>
         </div>
       </div>
 
-      {/* Minimalist Filter Bar */}
+      {/* Filter Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-        <div className="flex items-center gap-1 bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-xl p-1 shrink-0 self-start">
+        <div
+          role="group"
+          aria-label="Filtrar por status"
+          className="flex items-center gap-1 bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-1 shrink-0 self-start"
+        >
           <button
+            type="button"
+            aria-pressed={statusTab === 'active'}
             onClick={() => setStatusTab('active')}
-            className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`px-3 min-h-9 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
               statusTab === 'active'
                 ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             Ativos ({activeCount})
           </button>
           <button
+            type="button"
+            aria-pressed={statusTab === 'archived'}
             onClick={() => setStatusTab('archived')}
-            className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`px-3 min-h-9 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
               statusTab === 'archived'
                 ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             Arquivados ({archivedCount})
@@ -135,20 +160,25 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
         </div>
 
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search
+            className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
           <input
             type="text"
             value={search}
+            aria-label="Buscar hábito"
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar hábito..."
-            className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-xs focus:outline-none focus:border-emerald-500"
+            className="w-full pl-8 pr-3 min-h-10 rounded-xl bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:border-emerald-600"
           />
         </div>
 
         <select
           value={categoryFilter}
+          aria-label="Filtrar por categoria"
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none"
+          className="px-3 min-h-10 rounded-xl bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)]"
         >
           <option value="all">Todas categorias</option>
           {categories.map((c) => (
@@ -159,14 +189,14 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
         </select>
       </div>
 
-      {/* Minimalist Clickable Habit List */}
+      {/* Clickable & Reorderable Habit List */}
       {filteredHabits.length === 0 ? (
-        <div className="bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-10 text-center text-xs text-zinc-500">
+        <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl p-10 text-center text-xs text-[var(--text-muted)]">
           Nenhum hábito encontrado.
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {filteredHabits.map((habit) => {
+          {filteredHabits.map((habit, idx) => {
             const stats = statsMap.get(habit.id);
             const cat = categoryMap.get(habit.categoryId);
 
@@ -182,44 +212,40 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
             return (
               <div
                 key={habit.id}
-                role="button"
-                tabIndex={0}
                 draggable={statusTab === 'active'}
                 onDragStart={() => setDraggedId(habit.id)}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={() => handleDrop(habit.id)}
-                onClick={() => onEditHabit(habit)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onEditHabit(habit);
-                  }
-                }}
-                className="group bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 hover:border-emerald-500/50 dark:hover:border-emerald-500/40 hover:shadow-xs rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                className="group bg-[var(--surface-card)] border border-[var(--border-subtle)] hover:border-emerald-600/50 dark:hover:border-emerald-500/40 hover:shadow-xs rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 transition-colors"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  {statusTab === 'active' && (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="hidden sm:flex text-zinc-300 dark:text-zinc-700 group-hover:text-zinc-400 cursor-grab active:cursor-grabbing"
-                      title="Arraste para reordenar"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </div>
-                  )}
-
+                {statusTab === 'active' && (
                   <div
+                    aria-hidden="true"
+                    className="hidden sm:flex text-[var(--text-muted)] opacity-45 group-hover:opacity-90 cursor-grab active:cursor-grabbing shrink-0"
+                    title="Arraste para reordenar"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onEditHabit(habit)}
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer rounded-xl py-0.5"
+                >
+                  <div
+                    aria-hidden="true"
                     className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0"
-                    style={{ backgroundColor: `${habit.color}20` }}
+                    style={{ backgroundColor: `${habit.color}22` }}
                   >
                     {habit.icon}
                   </div>
 
-                  <div className="min-w-0">
-                    <div className="font-medium text-sm text-zinc-900 dark:text-zinc-100 truncate">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-sm text-[var(--text-primary)] truncate">
                       {habit.name}
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] mt-0.5 truncate">
                       <span>{getFrequencyLabel(habit)}</span>
                       {goalSummary && (
                         <>
@@ -235,28 +261,52 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
                       )}
                     </div>
                   </div>
-                </div>
 
-                {/* Essential Right Summary */}
-                <div className="flex items-center gap-3 shrink-0">
                   {stats && (
-                    <div className="flex items-center gap-3 text-right">
+                    <div className="flex items-center gap-2.5 text-right shrink-0">
                       <div title="Sequência atual">
-                        <div className="text-xs font-semibold text-amber-600 dark:text-amber-400 inline-flex items-center gap-0.5">
-                          <Flame className="w-3.5 h-3.5" />
+                        <span className="text-xs font-semibold text-[var(--warning-text)] inline-flex items-center gap-0.5 tabular-nums">
+                          <Flame className="w-3.5 h-3.5" aria-hidden="true" />
                           {stats.currentStreak}
-                        </div>
+                        </span>
                       </div>
-                      <div
-                        className="px-2 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200"
+                      <span
+                        className="px-2 py-0.5 rounded-lg bg-[var(--surface-subtle)] text-xs font-semibold text-[var(--text-primary)] tabular-nums"
                         title="Habit Score (0–100)"
                       >
                         {stats.habitScore}
-                      </div>
+                      </span>
                     </div>
                   )}
-                  <ChevronRight className="w-4 h-4 text-zinc-300 dark:text-zinc-700 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition" />
-                </div>
+                  <ChevronRight
+                    className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--accent-text)] group-hover:translate-x-0.5 transition-transform shrink-0"
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {/* Accessible & Touch-Friendly Reorder Buttons */}
+                {statusTab === 'active' && filteredHabits.length > 1 && (
+                  <div className="flex flex-col gap-0.5 shrink-0 border-l border-[var(--border-subtle)] pl-1.5">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveStep(idx, -1)}
+                      aria-label={`Mover ${habit.name} para cima`}
+                      className="min-w-8 min-h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] disabled:opacity-25 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === filteredHabits.length - 1}
+                      onClick={() => handleMoveStep(idx, 1)}
+                      aria-label={`Mover ${habit.name} para baixo`}
+                      className="min-w-8 min-h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] disabled:opacity-25 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
